@@ -82,14 +82,37 @@ function start(){if(!CFG||!CFG.u||!CFG.k)return setup();$('app').innerHTML='<div
 function thumb(fid){return fid?'<img class="thumb" loading="lazy" alt="" src="https://drive.google.com/thumbnail?id='+encodeURIComponent(fid)+'&sz=w300" onerror="this.style.visibility=\'hidden\'">':'<div class="thumb"></div>';}
 function plat(a){return /틱톡/.test(a)?'틱톡':(/인스타/.test(a)?'인스타':a);}
 
-function go(p){S.page=p;S.editing=null;$('nb-home').className=p==='arc'?'':'on';$('nb-arc').className=p==='arc'?'on':'';
-  if(p==='arc'){draw();call('getArchive').then(function(a){S.arc=a;draw();});}
-  else{if(p==='home'){S.prod=null;S.vk=null;}draw();if(p==='home'&&!S.prods)loadProds();}
+/* ---------- 뒤로가기(갤럭시 하단 뒤로 버튼·제스처) ----------
+   화면을 옮길 때마다 기록을 하나씩 쌓아 두고, 뒤로가기를 누르면 앱이 꺼지는 대신 이전 화면으로 돌아간다.
+   첫 화면에서 뒤로가기를 누르면 "한 번 더 누르면 닫혀요" 안내 후, 한 번 더 누를 때 닫힌다. */
+var NAV={depth:0,scroll:{}};
+function navPush(st){NAV.scroll[S.page+(S.page==='prod'&&S.prod?S.prod.code:'')]=window.scrollY;NAV.depth++;history.pushState(st,'');}
+function navBack(){if(NAV.depth>0)history.back();else{S.page='home';draw();}}
+function tabs(p){$('nb-home').className=p==='arc'?'':'on';$('nb-arc').className=p==='arc'?'on':'';}
+window.addEventListener('popstate',function(e){
+  var st=e.state||{page:'root'};
+  if(S.editing&&S.page==='video'&&st.page==='video'&&!st.edit){S.editing=null;draw();return;}  // 수정 중이면 수정만 닫기
+  if(S.editing&&!st.edit)S.editing=null;
+  NAV.depth=Math.max(0,(st.d||0));
+  if(st.page==='root'){toast('뒤로 한 번 더 누르면 앱이 닫혀요');S.page='home';tabs('home');draw();return;}
+  if(st.page==='home'){S.page='home';tabs('home');draw();restore('home');if(!S.prods)loadProds();return;}
+  if(st.page==='arc'){S.page='arc';tabs('arc');draw();if(!S.arc)call('getArchive').then(function(a){S.arc=a;draw();});return;}
+  if(st.page==='prod'){tabs('home');if(S.prod&&S.prod.code===st.code){S.page='prod';draw();restore('prod'+st.code);}else openProd(st.code,true);return;}
+  if(st.page==='video'){tabs('home');if(S.prod&&S.prod.code===st.code){S.page='video';S.vk=st.vk;S.editing=st.edit||null;draw();}else openProd(st.code,true);return;}
+});
+function restore(k){var y=NAV.scroll[k];if(y)setTimeout(function(){window.scrollTo(0,y);},30);}
+function navInit(){try{history.scrollRestoration='manual';}catch(e){}if(!history.state||!history.state.page){history.replaceState({page:'root',d:0},'');history.pushState({page:'home',d:0},'');}}
+
+function go(p){S.editing=null;tabs(p);
+  if(p==='arc'){if(S.page!=='arc')navPush({page:'arc',d:NAV.depth+1});S.page='arc';draw();call('getArchive').then(function(a){S.arc=a;draw();});}
+  else if(p==='home'){if(NAV.depth>0){history.go(-NAV.depth);return;}S.page='home';S.prod=null;S.vk=null;draw();if(!S.prods)loadProds();}
   window.scrollTo(0,0);}
 function loadProds(){return call('getProducts').then(function(p){S.prods=p;draw();});}
-function openProd(code){S.page='prod';S.prod={code:code,loading:true};S.vk=null;draw();window.scrollTo(0,0);
+function openProd(code,fromBack){if(!fromBack)navPush({page:'prod',code:code,d:NAV.depth+1});S.page='prod';S.prod={code:code,loading:true};S.vk=null;draw();window.scrollTo(0,0);
   call('getProduct',code).then(function(p){S.prod=p;draw();});}
-function openVideo(vk){S.page='video';S.vk=vk;S.acc=null;S.editing=null;draw();window.scrollTo(0,0);}
+function openVideo(vk){navPush({page:'video',code:S.prod.code,vk:vk,d:NAV.depth+1});S.page='video';S.vk=vk;S.acc=null;S.editing=null;draw();window.scrollTo(0,0);}
+function startEdit(id){navPush({page:'video',code:S.prod.code,vk:S.vk,edit:id,d:NAV.depth+1});S.editing=id;draw();}
+function endEdit(){if(history.state&&history.state.edit)history.back();else{S.editing=null;draw();}}
 
 function draw(){
   var h='';
@@ -109,7 +132,7 @@ function home(){
 }
 function prod(){
   var p=S.prod;
-  var head='<header><button class="back" onclick="go(\'home\')" aria-label="뒤로">‹</button><h1>'+esc(p.code)+(p.name?' · '+esc(p.name):'')+'</h1></header>';
+  var head='<header><button class="back" onclick="navBack()" aria-label="뒤로">‹</button><h1>'+esc(p.code)+(p.name?' · '+esc(p.name):'')+'</h1></header>';
   if(p.loading)return head+'<div class="spin">불러오는 중…</div>';
   var h='<main>';
   if(p.common&&p.common.length)h+='<button class="item" onclick="openVideo(\'공통\')"><div class="thumb" style="display:flex;align-items:center;justify-content:center;font-size:12px;color:#6B6B6B">공통</div><div style="flex:1"><b>상품 공통 문구</b><span class="mt">'+p.common.length+'개 · 영상과 상관없이 쓰는 문구</span></div></button>';
@@ -118,21 +141,23 @@ function prod(){
   return head+h+'</main>';
 }
 function upShort(d){return d?d.slice(5).replace('-','/'):'';}
+var PLAT={'틱톡':['TT','#111'],'인스타':['IG','#D62976'],'유튜브':['YT','#E00000']};
 function upBits(v){var accs=[];v.variants.forEach(function(x){if(accs.indexOf(x.account)<0)accs.push(x.account);});Object.keys(v.uploads||{}).forEach(function(a){if(accs.indexOf(a)<0)accs.push(a);});
   if(!accs.length)return esc(v.status);
-  return accs.map(function(a){var u=(v.uploads||{})[a];return u!==undefined?'<span style="color:#1F6B45;font-weight:700">'+esc(a.replace('·',' '))+' ✓'+(u?' '+upShort(u):'')+'</span>':'<span style="color:#9A9A9A">'+esc(a.replace('·',' '))+' –</span>';}).join(' · ');}
+  return esc(v.status)+' '+accs.map(function(a){var on=a in (v.uploads||{}),dp=(v.dups||{})[a],pl=a.split('·')[1]||a,pc=PLAT[pl]||[pl.slice(0,2),'#555'];
+    return '<span title="'+esc(a)+'" style="display:inline-block;min-width:22px;padding:1px 3px;margin-left:3px;border-radius:4px;font-size:10px;font-weight:800;text-align:center;border:1px solid '+(on?pc[1]:'#DDD9D3')+';background:'+(on?pc[1]:'#fff')+';color:'+(on?'#fff':'#B8B4AE')+(dp?';box-shadow:0 0 0 2px #F59E0B':'')+'">'+pc[0]+'</span>';}).join('');}
 function curVideo(){var p=S.prod;if(S.vk==='공통')return {name:'상품 공통 문구',variants:p.common,fid:''};return p.videos.filter(function(v){return v.vk===S.vk;})[0];}
 function card(v){
   var copied=S.copied[v.id];
-  if(S.editing===v.id)return '<div class="card"><textarea id="ed">'+esc(v.caption)+'</textarea><div class="row"><button class="btn" onclick="S.editing=null;draw()">취소</button><button class="btn primary" onclick="saveEdit(\''+v.id+'\')">저장</button></div></div>';
+  if(S.editing===v.id)return '<div class="card"><textarea id="ed">'+esc(v.caption)+'</textarea><div class="row"><button class="btn" onclick="endEdit()">취소</button><button class="btn primary" onclick="saveEdit(\''+v.id+'\')">저장</button></div></div>';
   return '<div class="card'+(v.posted?' posted':'')+'"><div class="meta">'+esc(v.account)+(v.edited?' · 수정본':'')+(v.request?' · 요청: '+esc(v.request):'')+(v.posted?' · 게시 '+esc(v.postedAt.slice(5,16)):'')+'</div>'+
     '<div class="cap">'+esc(v.caption)+'</div><div class="tags">'+esc(v.tags.join(' '))+'</div>'+
     '<div class="row"><button class="btn primary" onclick="copyV(\''+v.id+'\')">'+(copied?'복사됨 ✓':'복사')+'</button><button class="btn '+(v.posted?'done':'')+'" onclick="toggle(\''+v.id+'\',\'posted\')">'+(v.posted?'게시함 ✓':'게시함')+'</button>'+
-    '<button class="btn sm" aria-label="보관" onclick="toggle(\''+v.id+'\',\'star\')" style="color:'+(v.star?'#C81E5B':'#B0ABA4')+'">★</button><button class="btn sm" aria-label="수정" onclick="S.editing=\''+v.id+'\';draw()">✎</button></div></div>';
+    '<button class="btn sm" aria-label="보관" onclick="toggle(\''+v.id+'\',\'star\')" style="color:'+(v.star?'#C81E5B':'#B0ABA4')+'">★</button><button class="btn sm" aria-label="수정" onclick="startEdit(\''+v.id+'\')">✎</button></div></div>';
 }
 function video(){
   var v=curVideo();
-  var head='<header><button class="back" onclick="S.page=\'prod\';draw()" aria-label="뒤로">‹</button><h1>'+esc(v?v.name:'')+'</h1></header>';
+  var head='<header><button class="back" onclick="navBack()" aria-label="뒤로">‹</button><h1>'+esc(v?v.name:'')+'</h1></header>';
   if(!v)return head+'<div class="empty">영상을 찾지 못했어요</div>';
   var accs=[];v.variants.forEach(function(x){if(accs.indexOf(x.account)<0)accs.push(x.account);});
   var acc=S.acc&&accs.indexOf(S.acc)>=0?S.acc:accs[0];
@@ -160,7 +185,8 @@ function copyV(id){var v=findV(id)[0];if(!v)return;var text=v.caption+(v.tags.le
 function toggle(id,k){var vs=findV(id);if(!vs.length)return;var val=!vs[0][k];vs.forEach(function(v){v[k]=val;if(k==='posted')v.postedAt=val?'방금':'';});draw();
   if(k==='posted'&&S.prod&&S.prod.videos){S.prod.videos.forEach(function(vd){vd.variants.forEach(function(x){if(x.id===id){vd.uploads=vd.uploads||{};if(val){if(!(x.account in vd.uploads))vd.uploads[x.account]=new Date().toISOString().slice(0,10);}else if(!vd.variants.some(function(y){return y.account===x.account&&y.posted;}))delete vd.uploads[x.account];}});});draw();}
   var f={};f[k]=val;call('setVariant',id,f).then(function(){toast(k==='posted'?(val?'게시 체크':'게시 체크 해제'):(val?'보관함에 담았어요':'보관 해제'));if(S.prods)S.prods=null;},function(){vs.forEach(function(v){v[k]=!val;});draw();});}
-function saveEdit(id){var t=$('ed').value;var vs=findV(id);vs.forEach(function(v){v.caption=t;v.edited=true;});S.editing=null;draw();call('setVariant',id,{edited:t}).then(function(){toast('수정본 저장');});}
+function saveEdit(id){var t=$('ed').value;var vs=findV(id);vs.forEach(function(v){v.caption=t;v.edited=true;});endEdit();call('setVariant',id,{edited:t}).then(function(){toast('수정본 저장');});}
+navInit();
 start();
 if('serviceWorker' in navigator){navigator.serviceWorker.register('sw.js').catch(function(){});}
 </script>
